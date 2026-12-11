@@ -97,6 +97,136 @@ describe('useA2UIStore', () => {
     expect(store.dataModel).toEqual({ greeting: 'Hi' })
   })
 
+  it('applies updateComponents add/update/remove operations', async () => {
+    const store = useA2UIStore()
+    store.connect('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [{ id: 'a', type: 'text', properties: { value: 'A' } }],
+          dataModel: {},
+        }),
+      })
+    )
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateComponents',
+          surfaceId: 'surface-1',
+          updates: [
+            { id: 'b', operation: 'add', component: { id: 'b', type: 'text', properties: { value: 'B' } } },
+            { id: 'a', operation: 'update', component: { id: 'a', type: 'text', properties: { value: 'A2' } } },
+          ],
+        }),
+      })
+    )
+    expect(store.components).toHaveLength(2)
+    expect(store.components.find((c) => c.id === 'a')?.properties?.['value']).toBe('A2')
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateComponents',
+          surfaceId: 'surface-1',
+          updates: [{ id: 'b', operation: 'remove' }],
+        }),
+      })
+    )
+    expect(store.components).toHaveLength(1)
+  })
+
+  it('applies updateDataModel set/remove operations', async () => {
+    const store = useA2UIStore()
+    store.connect('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [],
+          dataModel: { order: { status: 'pending' } },
+        }),
+      })
+    )
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateDataModel',
+          surfaceId: 'surface-1',
+          updates: [{ path: '/order/status', operation: 'set', value: 'shipped' }],
+        }),
+      })
+    )
+    expect(store.dataModel).toEqual({ order: { status: 'shipped' } })
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateDataModel',
+          surfaceId: 'surface-1',
+          updates: [{ path: '/order/status', operation: 'remove' }],
+        }),
+      })
+    )
+    expect(store.dataModel).toEqual({ order: {} })
+  })
+
+  it('deleteSurface clears surfaceId, components, and dataModel', async () => {
+    const store = useA2UIStore()
+    store.connect('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [{ id: 'a', type: 'text', properties: {} }],
+          dataModel: { x: 1 },
+        }),
+      })
+    )
+    expect(store.surfaceId).toBe('surface-1')
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', { data: JSON.stringify({ type: 'deleteSurface', surfaceId: 'surface-1' }) })
+    )
+
+    expect(store.surfaceId).toBeNull()
+    expect(store.components).toEqual([])
+    expect(store.dataModel).toEqual({})
+  })
+
+  it('rootComponents excludes components referenced as someone else\'s child', async () => {
+    const store = useA2UIStore()
+    store.connect('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [
+            { id: 'parent', type: 'container', children: ['child'] },
+            { id: 'child', type: 'text', properties: { value: 'Child' } },
+          ],
+          dataModel: {},
+        }),
+      })
+    )
+
+    expect(store.rootComponents.map((c) => c.id)).toEqual(['parent'])
+  })
+
   it('getResolvedValue resolves a JSON Pointer path from dataModel', async () => {
     const store = useA2UIStore()
     store.connect('wss://test.example.com')
