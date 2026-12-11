@@ -10,6 +10,7 @@
  * already has Pinia installed.
  */
 import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import type { A2UIComponent, A2UIMessage } from '@ainative/ai-kit-a2ui-core/types'
 import { A2UITransport, type TransportStatus } from '@ainative/ai-kit-a2ui-core/transport'
 import { JSONPointer } from '@ainative/ai-kit-a2ui-core/json-pointer'
@@ -77,7 +78,7 @@ export const useA2UIStore = defineStore('a2ui', {
 
       t.on('updateDataModel', (message: A2UIMessage) => {
         if (message.type === 'updateDataModel') {
-          const next = structuredClone(this.dataModel)
+          const next = structuredClone(toRaw(this.dataModel))
           for (const update of message.updates) {
             if (update.operation === 'remove') {
               JSONPointer.remove(next, update.path)
@@ -116,7 +117,7 @@ export const useA2UIStore = defineStore('a2ui', {
         surfaceId: this.surfaceId,
         action,
         context,
-        dataModel: this.dataModel,
+        dataModel: toRaw(this.dataModel),
       })
     },
   },

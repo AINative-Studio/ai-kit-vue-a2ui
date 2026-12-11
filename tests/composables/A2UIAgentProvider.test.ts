@@ -9,6 +9,7 @@ import A2UIAgentProvider from '../../src/components/A2UIAgentProvider.vue'
 import { useComponentState } from '../../src/composables/useComponentState'
 import { useAgentAction } from '../../src/composables/useAgentAction'
 import { useA2UIConnection } from '../../src/composables/useA2UIConnection'
+import { useA2UIAgentContext } from '../../src/composables/useA2UIAgentContext'
 
 let lastWebSocketInstance: MockWebSocket | null = null
 
@@ -177,5 +178,18 @@ describe('useAgentAction', () => {
       action: 'submit',
       context: { componentId: 'button-1' },
     })
+  })
+})
+
+describe('useA2UIAgentContext', () => {
+  it('throws when used outside an A2UIAgentProvider', () => {
+    const Orphan = defineComponent({
+      setup() {
+        useA2UIAgentContext()
+        return () => h('div')
+      },
+    })
+
+    expect(() => mount(Orphan)).toThrow('This composable must be used within an <A2UIAgentProvider>')
   })
 })

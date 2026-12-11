@@ -3,7 +3,7 @@
  * TDD: RED phase - Write failing tests first
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { useA2UIAgent } from '../../src/composables/useA2UIAgent'
 
@@ -50,7 +50,10 @@ global.CloseEvent = MockCloseEvent as any
 global.WebSocket = MockWebSocket as any
 
 /** Mounts a host component so the composable runs inside a real setup(). */
-function mountComposable(agentUrl: string, options?: { reconnectDelayMs?: number }) {
+function mountComposable(
+  agentUrl: string | Ref<string>,
+  options?: { reconnectDelayMs?: number }
+) {
   let result: ReturnType<typeof useA2UIAgent>
   const Host = defineComponent({
     setup() {
@@ -106,6 +109,91 @@ describe('useA2UIAgent', () => {
     expect(result.surfaceId.value).toBe('surface-1')
   })
 
+  it('applies updateComponents add/update/remove operations', async () => {
+    const { result } = mountComposable('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [{ id: 'a', type: 'text', properties: { value: 'A' } }],
+          dataModel: {},
+        }),
+      })
+    )
+    await flushPromises()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateComponents',
+          surfaceId: 'surface-1',
+          updates: [
+            { id: 'b', operation: 'add', component: { id: 'b', type: 'text', properties: { value: 'B' } } },
+            { id: 'a', operation: 'update', component: { id: 'a', type: 'text', properties: { value: 'A2' } } },
+          ],
+        }),
+      })
+    )
+    await flushPromises()
+    expect(result.components.value).toHaveLength(2)
+    expect(result.components.value.find((c) => c.id === 'a')?.properties?.['value']).toBe('A2')
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateComponents',
+          surfaceId: 'surface-1',
+          updates: [{ id: 'b', operation: 'remove' }],
+        }),
+      })
+    )
+    await flushPromises()
+    expect(result.components.value).toHaveLength(1)
+  })
+
+  it('removes a data model key when updateDataModel operation is remove', async () => {
+    const { result } = mountComposable('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [],
+          dataModel: { order: { status: 'pending' } },
+        }),
+      })
+    )
+    await flushPromises()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'updateDataModel',
+          surfaceId: 'surface-1',
+          updates: [{ path: '/order/status', operation: 'remove' }],
+        }),
+      })
+    )
+    await flushPromises()
+
+    expect(result.dataModel.value).toEqual({ order: {} })
+  })
+
+  it('sets error.value when the transport emits an error', async () => {
+    const { result } = mountComposable('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onerror!(new Event('error'))
+    await flushPromises()
+
+    expect(result.error.value).toBeInstanceOf(Error)
+  })
+
   it('reconnects automatically after an unexpected disconnect', async () => {
     const { result } = mountComposable('wss://test.example.com', { reconnectDelayMs: 10 })
     await waitUntilOpen()
@@ -153,5 +241,48 @@ describe('useA2UIAgent', () => {
     expect(sendSpy).toHaveBeenCalledWith(
       expect.stringContaining('"type":"userAction"')
     )
+  })
+
+  it('clears surfaceId, components, and dataModel on deleteSurface', async () => {
+    const { result } = mountComposable('wss://test.example.com')
+    await waitUntilOpen()
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'createSurface',
+          surfaceId: 'surface-1',
+          components: [{ id: 'a', type: 'text', properties: {} }],
+          dataModel: { x: 1 },
+        }),
+      })
+    )
+    await flushPromises()
+    expect(result.surfaceId.value).toBe('surface-1')
+
+    lastWebSocketInstance!.onmessage!(
+      new MessageEvent('message', { data: JSON.stringify({ type: 'deleteSurface', surfaceId: 'surface-1' }) })
+    )
+    await flushPromises()
+
+    expect(result.surfaceId.value).toBeNull()
+    expect(result.components.value).toEqual([])
+    expect(result.dataModel.value).toEqual({})
+  })
+
+  it('reconnects to a new URL when agentUrl is a reactive ref that changes', async () => {
+    const url = ref('wss://test1.example.com')
+    const { result } = mountComposable(url)
+    await waitUntilOpen()
+
+    const firstInstance = lastWebSocketInstance!
+    url.value = 'wss://test2.example.com'
+    await nextTick()
+
+    expect(lastWebSocketInstance).not.toBe(firstInstance)
+    expect(lastWebSocketInstance!.url).toBe('wss://test2.example.com')
+
+    await waitUntilOpen()
+    expect(result.status.value).toBe('connected')
   })
 })
