@@ -71,6 +71,7 @@
   },
   "dependencies": {
     "@ainative/ai-kit-a2ui-core": "^0.1.0-alpha.1",
+    "@radix-icons/vue": "^1.0.0",
     "date-fns": "3.6.0",
     "reka-ui": "2.12.0"
   },
