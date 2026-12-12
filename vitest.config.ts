@@ -14,6 +14,7 @@ export default defineConfig({
       exclude: [
         'node_modules/',
         'dist/',
+        'examples/',
         '**/*.config.ts',
         '**/*.test.ts',
         '**/*.spec.ts',
